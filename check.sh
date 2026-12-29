@@ -4563,40 +4563,62 @@ function WebTest_OpenAI() {
 }
 
 function WebTest_Gemini() {
-    local tmpresult=$(curl ${CURL_DEFAULT_OPTS} -sL "https://gemini.google.com" --user-agent "${UA_BROWSER}")
-    if [[ "$tmpresult" = "curl"* ]]; then
-        echo -n -e "\r Google Gemini:\t\t\t\t${Font_Red}Failed (Network Connection)${Font_Suffix}\n"
+    local response http_code html countrycode status color
+
+    # Gemini web availability (Google Help article 13575153, 2026-12-29).
+    # ISO alpha-3 codes, plus XKX for Kosovo (used by the EU and World Bank).
+    local supported_regions="\
+        ABW AGO AIA ALA ALB AND ARE ARG ARM ASM ATA ATF ATG AUS AUT AZE BDI BEL \
+        BEN BES BFA BGD BGR BHR BHS BIH BLM BLZ BMU BOL BRA BRB BRN BTN BWA CAF \
+        CAN CCK CHE CHL CIV CMR COD COG COK COL COM CPV CRI CUW CXR CYM CYP CZE \
+        DEU DJI DMA DNK DOM DZA ECU EGY ERI ESH ESP EST ETH FIN FJI FLK FRA FRO \
+        FSM GAB GBR GEO GGY GHA GIB GIN GLP GMB GNB GNQ GRC GRD GRL GTM GUF GUM \
+        GUY HKG HMD HND HRV HTI HUN IDN IMN IND IOT IRL IRQ ISL ISR ITA JAM JEY \
+        JOR JPN KAZ KEN KGZ KHM KIR KNA KOR KWT LAO LBN LBR LBY LCA LIE LKA LSO \
+        LTU LUX LVA MAC MAF MAR MCO MDA MDG MDV MEX MHL MKD MLI MLT MMR MNE MNG \
+        MNP MOZ MRT MSR MTQ MUS MWI MYS MYT NAM NCL NER NFK NGA NIC NIU NLD NOR \
+        NPL NRU NZL OMN PAK PAN PCN PER PHL PLW PNG POL PRI PRT PRY PSE PYF QAT \
+        REU ROU RWA SAU SDN SEN SGP SGS SHN SJM SLB SLE SLV SMR SOM SPM SRB SSD \
+        STP SUR SVK SVN SWE SWZ SXM SYC TCA TCD TGO THA TJK TKL TKM TLS TON TTO \
+        TUN TUR TUV TWN TZA UGA UKR UMI URY USA UZB VAT VCT VEN VGB VIR VNM VUT \
+        WLF WSM XKX YEM ZAF ZMB ZWE \
+    "
+
+    if ! response=$(curl ${CURL_DEFAULT_OPTS} -sL \
+        --user-agent "${UA_BROWSER}" -w $'\n%{http_code}' \
+        'https://gemini.google.com/'); then
+        printf '\r Google Gemini:\t\t\t\t%bFailed (Network Connection)%b\n' "$Font_Red" "$Font_Suffix"
         return
     fi
-    local result=""
-    local countrycode
-    # Google changed this feature flag from the legacy array representation
-    # `45631641,null,true` to a JSON object (`"45631641":true`). The object
-    # may itself be embedded in another JSON string, in which case the quote
-    # before the colon is escaped. Accept all known representations.
-    if echo "$tmpresult" | grep -qF '45631641,null,true' || \
-        echo "$tmpresult" | grep -qF '"45631641":true' || \
-        echo "$tmpresult" | grep -qF '45631641\":true'; then
-        result="Yes"
-    fi
-    countrycode=$(echo "$tmpresult" | grep -o ',2,1,200,"[A-Z]\{3\}"' | sed 's/,2,1,200,"//;s/"//' || echo "")
-    # Mainland China is only supported for eligible Workspace accounts, not
-    # the general consumer Gemini web app tested here. The feature flag can
-    # still be true for CHN, so the detected region must take precedence.
-    if [ "$countrycode" == 'CHN' ]; then
-        echo -n -e "\r Google Gemini:\t\t\t\t${Font_Red}No (Region: ${countrycode})${Font_Suffix}\n"
+
+    http_code=${response##*$'\n'}
+    if [[ "$http_code" != 200 ]]; then
+        printf '\r Google Gemini:\t\t\t\t%bFailed (HTTP %s)%b\n' "$Font_Red" "$http_code" "$Font_Suffix"
         return
     fi
-    if [ -n "$result" ] && [ -n "$countrycode" ]; then
-        echo -n -e "\r Google Gemini:\t\t\t\t${Font_Green}Yes (Region: $countrycode)${Font_Suffix}\n"
-        return
-    elif [ -n "$result" ]; then
-        echo -n -e "\r Google Gemini:\t\t\t\t${Font_Green}Yes${Font_Suffix}\n"
-        return
+
+    html=${response%$'\n'*}
+    countrycode=$(printf '%s\n' "$html" |
+        grep -oE ',2,1,200,"[A-Z]{3}"' |
+        cut -d '"' -f 2 | sort -u)
+    [[ "$countrycode" =~ ^[A-Z]{3}$ ]] || countrycode=''
+
+    if [[ "$countrycode" == CHN ]]; then
+        status='No'
+        color=$Font_Red
+    elif printf '%s\n' "$html" | grep -qF \
+        -e '45631641,null,true' -e '"45631641":true' -e '45631641\":true' ||
+        { [[ -n "$countrycode" && "$supported_regions" == *" $countrycode "* ]] &&
+            ! grep -qF '45631641' <<< "$html"; }; then
+        status='Yes'
+        color=$Font_Green
     else
-        echo -n -e "\r Google Gemini:\t\t\t\t${Font_Red}No${Font_Suffix}\n"
-        return
+        status='Unknown'
+        color=$Font_Yellow
     fi
+
+    [[ -z "$countrycode" ]] || status="$status (Region: $countrycode)"
+    printf '\r Google Gemini:\t\t\t\t%b%s%b\n' "$color" "$status" "$Font_Suffix"
 }
 
 function WebTest_Claude() {
